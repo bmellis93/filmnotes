@@ -34,6 +34,10 @@ type Props = {
   onReplySubmit: (opts: { parentId: string; timecodeMs: number }) => void;
 
   onViewAnnotation?: (comment: ThreadedComment) => void;
+  onDiscardFailed?: (commentId: string) => void;
+
+  // Connection status for unsent comments, e.g. "You're offline…".
+  notice?: string | null;
 };
 
 export default function CommentsPanel({
@@ -57,6 +61,8 @@ export default function CommentsPanel({
   formatTime,
   onReplySubmit,
   onViewAnnotation,
+  onDiscardFailed,
+  notice,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
@@ -175,6 +181,12 @@ export default function CommentsPanel({
           </div>
 
           <div className="mt-3 space-y-3">
+            {notice && (
+              <div className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-3 text-sm text-[var(--warning)]">
+                {notice}
+              </div>
+            )}
+
             {commentError && (
               <div className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-3 text-sm text-[var(--danger)]">
                 {commentError}
@@ -203,6 +215,7 @@ export default function CommentsPanel({
                     onToggleResolved={onToggleResolved}
                     onDeleteComment={onDeleteComment}
                     onViewAnnotation={onViewAnnotation}
+                    onDiscardFailed={onDiscardFailed}
                   />
                 )}
               </div>

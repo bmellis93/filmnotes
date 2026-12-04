@@ -16,6 +16,8 @@ type Props = {
   isPosting: boolean;
 
   error?: string | null;
+  // Non-error status, e.g. "you're offline, this will send on reconnect".
+  notice?: string | null;
   initials?: string; // "BE" for now
 
   hasAnnotation?: boolean;
@@ -32,6 +34,7 @@ export default function CommentComposerModal({
   onSubmit,
   isPosting,
   error,
+  notice,
   initials = "BE",
   hasAnnotation = false,
   onStartDrawing,
@@ -85,6 +88,12 @@ export default function CommentComposerModal({
           {error && (
             <div className="mx-4 mt-4 rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-3 text-sm text-[var(--danger)]">
               {error}
+            </div>
+          )}
+
+          {notice && !error && (
+            <div className="mx-4 mt-4 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-3 text-sm text-[var(--warning)]">
+              {notice}
             </div>
           )}
 

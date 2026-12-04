@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ShareModal from "@/components/share-modal";
 import TopBar from "@/components/review/TopBar";
 import VideoStage from "@/components/VideoStage";
@@ -21,24 +21,57 @@ import type { Annotation } from "@/lib/annotations/types";
 import { isEmptyAnnotation } from "@/lib/annotations/types";
 import { hasRole, type OrgRole } from "@/lib/auth/roles";
 import { Undo2, Eraser, Check, Cast } from "lucide-react";
+import type { ThreadedComment } from "@/components/review/CommentThread";
+import {
+  loadDraft,
+  loadOutbox,
+  newClientId,
+  reviewScope,
+  saveDraft,
+  saveOutbox,
+  sendOutboxEntry,
+  type OutboxEntry,
+  type SendResult,
+} from "@/lib/review/commentOutbox";
 
-function makeTempId() {
-  return `temp_${Math.random().toString(16).slice(2)}_${Date.now()}`;
+export type { ThreadedComment };
+
+// Unsent comments use a stable id derived from their clientId, so the
+// optimistic row can be found again after a refresh or a delayed retry.
+function pendingId(clientId: string) {
+  return `pending_${clientId}`;
 }
 
-export type ThreadedComment = {
-  id: string;
-  timecodeMs: number;
-  body: string;
-  author: string | null;
-  createdAt: string;
-  parentId: string | null;
-  replies: ThreadedComment[];
-  role?: "OWNER" | "CLIENT";
-  status?: "OPEN" | "RESOLVED";
-  isApprovalNote?: boolean;
-  annotation?: Annotation | null;
-};
+function insertComment(list: ThreadedComment[], c: ThreadedComment): ThreadedComment[] {
+  if (!c.parentId) return [...list, c];
+  let found = false;
+  const walk = (items: ThreadedComment[]): ThreadedComment[] =>
+    items.map((item) => {
+      if (item.id === c.parentId) {
+        found = true;
+        return { ...item, replies: [...(item.replies || []), c] };
+      }
+      return { ...item, replies: walk(item.replies || []) };
+    });
+  const next = walk(list);
+  return found ? next : [...list, c];
+}
+
+function containsId(list: ThreadedComment[], id: string): boolean {
+  return list.some((c) => c.id === id || containsId(c.replies || [], id));
+}
+
+function mapComment(
+  list: ThreadedComment[],
+  id: string,
+  fn: (c: ThreadedComment) => ThreadedComment
+): ThreadedComment[] {
+  return list.map((c) => (c.id === id ? fn(c) : { ...c, replies: mapComment(c.replies || [], id, fn) }));
+}
+
+function removeComment(list: ThreadedComment[], id: string): ThreadedComment[] {
+  return list.filter((c) => c.id !== id).map((c) => ({ ...c, replies: removeComment(c.replies || [], id) }));
+}
 
 type Props = {
   videoId: string;
@@ -208,6 +241,185 @@ export default function VideoReviewScreen(props: Props) {
     if (player.isPlaying) setViewingAnnotation(null);
   }, [player.isPlaying]);
 
+  // ---- Offline-safe comments (see lib/review/commentOutbox.ts) ----
+  // Posted comments wait in a per-video outbox in localStorage until the
+  // server confirms them, and the comment/reply being written is saved as
+  // a draft, so neither a dropped connection nor a refresh loses anything.
+  const scope = useMemo(() => reviewScope(mode, token, videoId), [mode, token, videoId]);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+
+  const [outbox, setOutbox] = useState<OutboxEntry[]>([]);
+  const outboxRef = useRef<OutboxEntry[]>([]);
+  const flushingRef = useRef(false);
+  const [isOnline, setIsOnline] = useState(true);
+
+  // localStorage is the source of truth, so a send that finishes after the
+  // reviewer has switched videos still updates the right scope's outbox.
+  function updateOutbox(forScope: string, fn: (entries: OutboxEntry[]) => OutboxEntry[]) {
+    const next = fn(loadOutbox(forScope));
+    saveOutbox(forScope, next);
+    if (forScope === scopeRef.current) {
+      outboxRef.current = next;
+      setOutbox(next);
+    }
+  }
+
+  function entryToComment(e: OutboxEntry, sendState: ThreadedComment["sendState"]): ThreadedComment {
+    return {
+      id: pendingId(e.clientId),
+      timecodeMs: e.timecodeMs,
+      body: e.body,
+      author: e.role === "OWNER" ? "Owner" : null,
+      createdAt: e.queuedAt,
+      parentId: e.parentId,
+      replies: [],
+      role: e.role,
+      annotation: e.annotation,
+      sendState,
+    };
+  }
+
+  /** One attempt at one outbox entry; updates the thread and outbox to match. */
+  async function deliver(entry: OutboxEntry, forScope: string): Promise<SendResult> {
+    const result = await sendOutboxEntry(entry);
+    if (result.kind === "retry") {
+      if (forScope === scopeRef.current) {
+        setComments((prev) => mapComment(prev, pendingId(entry.clientId), (c) => ({ ...c, sendState: "queued" })));
+      }
+      return result;
+    }
+
+    updateOutbox(forScope, (entries) => entries.filter((e) => e.clientId !== entry.clientId));
+    if (forScope !== scopeRef.current || result.kind !== "sent") return result;
+
+    const real = {
+      ...(result.comment as unknown as ThreadedComment),
+      replies: [],
+      sendState: undefined,
+    };
+    // A retry of a comment that already landed returns the saved row, which
+    // the comment list may already show -- drop the placeholder instead of
+    // showing it twice.
+    setComments((prev) =>
+      containsId(prev, real.id)
+        ? removeComment(prev, pendingId(entry.clientId))
+        : mapComment(prev, pendingId(entry.clientId), (c) => ({ ...real, replies: c.replies ?? [] }))
+    );
+    if (mode === "token") setCommentsVersion((v) => v + 1);
+    return result;
+  }
+
+  /** Sends queued comments in order, stopping at the first that still can't get through. */
+  async function flushOutbox() {
+    const forScope = scopeRef.current;
+    if (flushingRef.current || outboxRef.current.length === 0) return;
+    flushingRef.current = true;
+    try {
+      for (const entry of [...outboxRef.current]) {
+        if (scopeRef.current !== forScope) break;
+        if (!outboxRef.current.some((e) => e.clientId === entry.clientId)) continue;
+
+        setComments((prev) => mapComment(prev, pendingId(entry.clientId), (c) => ({ ...c, sendState: "sending" })));
+        const result = await deliver(entry, forScope);
+        if (result.kind === "retry") break;
+        if (result.kind === "rejected" && scopeRef.current === forScope) {
+          setComments((prev) =>
+            mapComment(prev, pendingId(entry.clientId), (c) => ({ ...c, sendState: "failed", sendError: result.error }))
+          );
+        }
+      }
+    } finally {
+      flushingRef.current = false;
+    }
+  }
+  const flushRef = useRef(flushOutbox);
+  flushRef.current = flushOutbox;
+
+  // Load this video's outbox, then try sending it right away.
+  useEffect(() => {
+    const entries = loadOutbox(scope);
+    outboxRef.current = entries;
+    setOutbox(entries);
+    if (entries.length) void flushRef.current();
+  }, [scope]);
+
+  // Retry when the connection comes back, when the tab is looked at again,
+  // and on a timer while anything is waiting (navigator.onLine can claim
+  // "online" on a network that isn't actually reaching us).
+  useEffect(() => {
+    setIsOnline(navigator.onLine);
+    const onOnline = () => {
+      setIsOnline(true);
+      void flushRef.current();
+    };
+    const onOffline = () => setIsOnline(false);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void flushRef.current();
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  const hasQueued = outbox.length > 0;
+  useEffect(() => {
+    if (!hasQueued) return;
+    const timer = window.setInterval(() => void flushRef.current(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [hasQueued]);
+
+  const queuedLabel = `${outbox.length} comment${outbox.length === 1 ? "" : "s"}`;
+  const connectionNotice = !isOnline
+    ? hasQueued
+      ? `You're offline. ${queuedLabel} will post automatically when you reconnect.`
+      : "You're offline. Comments you post will be saved and sent automatically when you reconnect."
+    : hasQueued
+      ? `${queuedLabel} waiting to send, retrying automatically.`
+      : null;
+
+  // Saved draft: restore this video's draft on open, then keep it in sync.
+  const skipNextDraftSaveRef = useRef(true);
+  useEffect(() => {
+    const draft = loadDraft(scope);
+    const hasTop = Boolean(draft && (draft.body.trim() || !isEmptyAnnotation(draft.annotation)));
+    setCommentBody(draft?.body ?? "");
+    setStampMs(draft?.stampMs ?? 0);
+    setDraftAnnotation(draft?.annotation ?? null);
+    setComposerOpen(Boolean(canAddComment && draft?.composerOpen && hasTop));
+    setReplyToId(draft?.replyBody?.trim() ? draft.replyToId : null);
+    setReplyBody(draft?.replyBody ?? "");
+    // The save effect below runs right after this in the same commit, still
+    // seeing the previous video's (or empty) state -- skip that one pass so
+    // it can't overwrite the draft just restored.
+    skipNextDraftSaveRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+
+  useEffect(() => {
+    if (skipNextDraftSaveRef.current) {
+      skipNextDraftSaveRef.current = false;
+      return;
+    }
+    const hasTop = commentBody.trim().length > 0 || !isEmptyAnnotation(draftAnnotation);
+    const hasReply = Boolean(replyToId && replyBody.trim());
+    saveDraft(
+      scope,
+      hasTop || hasReply
+        ? { body: commentBody, stampMs, annotation: draftAnnotation, composerOpen, replyToId, replyBody }
+        : null
+    );
+  }, [scope, commentBody, stampMs, draftAnnotation, composerOpen, replyToId, replyBody]);
+
+  function handleDiscardFailed(commentId: string) {
+    setComments((prev) => removeComment(prev, commentId));
+  }
+
   // Approval workflow (per-video; resets when the videoId changes)
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>(
     initialApprovalStatus ?? "PENDING"
@@ -328,7 +540,17 @@ export default function VideoReviewScreen(props: Props) {
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error || "Failed to load comments");
 
-        if (!cancelled) setComments(data.comments || []);
+        if (!cancelled) {
+          // Comments still waiting in the outbox aren't on the server yet --
+          // keep showing them, in their thread, alongside the loaded ones.
+          const loaded: ThreadedComment[] = data.comments || [];
+          setComments(
+            outboxRef.current.reduce(
+              (list, e) => insertComment(list, entryToComment(e, "queued")),
+              loaded
+            )
+          );
+        }
       } catch (err: any) {
         if (!cancelled) setCommentError(err?.message || "Failed to load comments");
       } finally {
@@ -368,93 +590,44 @@ export default function VideoReviewScreen(props: Props) {
   async function handlePostComment(opts?: { parentId?: string; timecodeMs?: number }) {
     if (!canAddComment) return;
 
-    const trimmed = (opts?.parentId ? replyBody : commentBody).trim();
+    const isReply = Boolean(opts?.parentId);
+    const trimmed = (isReply ? replyBody : commentBody).trim();
     if (!trimmed) {
       setCommentError("Type a comment first.");
       return;
     }
+    if (mode === "token" && !token) {
+      setCommentError("Missing token. Refresh and try again.");
+      return;
+    }
 
-    const tempId = makeTempId();
+    const timecodeMs = Number(opts?.timecodeMs ?? stampMs ?? 0);
+    const annotation = !isReply && !isEmptyAnnotation(draftAnnotation) ? draftAnnotation : null;
+    const forScope = scope;
 
-    const optimistic: ThreadedComment = {
-      id: tempId,
-      timecodeMs: Number(opts?.timecodeMs ?? stampMs ?? 0),
-      body: trimmed,
-      author: mode === "owner" ? "Owner" : null,
-      createdAt: new Date().toISOString(),
+    // Saved to the outbox *before* the first attempt, so the comment
+    // survives a dropped connection, a timeout, or the tab closing mid-send.
+    const entry: OutboxEntry = {
+      clientId: newClientId(),
+      url: mode === "token" ? "/api/comments/create" : "/api/comments/create-owner",
+      payload: {
+        ...(mode === "token" ? { token } : {}),
+        videoId,
+        body: trimmed,
+        timecodeMs,
+        parentId: opts?.parentId ?? null,
+        annotation: annotation ?? undefined,
+      },
       parentId: opts?.parentId ?? null,
-      replies: [],
+      timecodeMs,
+      body: trimmed,
+      annotation,
       role: mode === "owner" ? "OWNER" : "CLIENT",
-      annotation: !opts?.parentId ? draftAnnotation : null,
+      queuedAt: new Date().toISOString(),
     };
 
-    setComments((prev) => {
-      const parentId = opts?.parentId;
-      if (!parentId) return [...prev, optimistic];
-
-      const insertReply = (list: ThreadedComment[]): ThreadedComment[] =>
-        list.map((c) => {
-          if (c.id === parentId) {
-            return { ...c, replies: [...(c.replies || []), optimistic] };
-          }
-          return { ...c, replies: insertReply(c.replies || []) };
-        });
-
-      return insertReply(prev);
-    });
-
-    try {
-      setCommentError(null);
-      opts?.parentId ? setIsReplying(true) : setIsPosting(true);
-
-      const url = mode === "token" ? "/api/comments/create" : "/api/comments/create-owner";
-
-      if (mode === "token" && !token) {
-        throw new Error("Missing token. Refresh and try again.");
-      }
-
-      const payload =
-        mode === "token"
-          ? {
-              token,
-              videoId,
-              body: trimmed,
-              timecodeMs: Number(opts?.timecodeMs ?? stampMs ?? 0),
-              parentId: opts?.parentId ?? null,
-              annotation: !opts?.parentId && !isEmptyAnnotation(draftAnnotation) ? draftAnnotation : undefined,
-            }
-          : {
-              videoId,
-              body: trimmed,
-              timecodeMs: Number(opts?.timecodeMs ?? stampMs ?? 0),
-              parentId: opts?.parentId ?? null,
-              annotation: !opts?.parentId && !isEmptyAnnotation(draftAnnotation) ? draftAnnotation : undefined,
-            };
-
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Failed to post comment");
-
-      const real = data.comment as ThreadedComment;
-
-      setComments((prev) => {
-        const replace = (list: ThreadedComment[]): ThreadedComment[] =>
-          list.map((c) => {
-            if (c.id === tempId) return { ...real, replies: c.replies ?? [] };
-            return { ...c, replies: replace(c.replies || []) };
-          });
-
-        return replace(prev);
-      });
-
-      if (mode === "token") setCommentsVersion((v) => v + 1);
-
-      if (opts?.parentId) {
+    function clearComposer() {
+      if (isReply) {
         setReplyBody("");
         setReplyToId(null);
       } else {
@@ -463,22 +636,43 @@ export default function VideoReviewScreen(props: Props) {
         setIsDrawingActive(false);
         setComposerOpen(false);
       }
-    } catch (e: any) {
-      setComments((prev) => {
-        const remove = (list: ThreadedComment[]): ThreadedComment[] =>
-          list
-            .filter((c) => c.id !== tempId)
-            .map((c) => ({ ...c, replies: remove(c.replies || []) }));
+    }
 
-        return remove(prev);
-      });
+    setCommentError(null);
+    updateOutbox(forScope, (entries) => [...entries, entry]);
 
-      setCommentError(e?.message || "Failed to post comment");
+    // Earlier comments still queued (or a retry already running): this one
+    // goes behind them, in order.
+    if (flushingRef.current || outboxRef.current.length > 1) {
+      setComments((prev) => insertComment(prev, entryToComment(entry, "queued")));
+      clearComposer();
+      void flushOutbox();
+      return;
+    }
+
+    setComments((prev) => insertComment(prev, entryToComment(entry, "sending")));
+    flushingRef.current = true;
+    if (isReply) setIsReplying(true);
+    else setIsPosting(true);
+
+    try {
+      const result = await deliver(entry, forScope);
+      if (result.kind === "rejected") {
+        // Refused outright (link revoked, comments turned off...): undo,
+        // and leave the text in the box with the reason, as before.
+        setComments((prev) => removeComment(prev, pendingId(entry.clientId)));
+        setCommentError(result.error);
+        return;
+      }
+      // Sent, or safely queued to send on reconnect -- either way it's saved.
+      clearComposer();
     } finally {
+      flushingRef.current = false;
       setIsPosting(false);
       setIsReplying(false);
     }
   }
+
 
   async function submitApproval(nextStatus: "APPROVED" | "CHANGES_REQUESTED", note?: string) {
     if (isToken && !token) return;
@@ -886,6 +1080,7 @@ export default function VideoReviewScreen(props: Props) {
                 onSubmit={() => handlePostComment()}
                 isPosting={isPosting}
                 error={commentError}
+                notice={isOnline ? null : connectionNotice}
                 initials="BE"
                 hasAnnotation={!isEmptyAnnotation(draftAnnotation)}
                 onStartDrawing={() => setIsDrawingActive(true)}
@@ -918,6 +1113,8 @@ export default function VideoReviewScreen(props: Props) {
               handlePostComment({ parentId, timecodeMs })
             }
             onViewAnnotation={handleViewAnnotation}
+            onDiscardFailed={handleDiscardFailed}
+            notice={connectionNotice}
           />
         )}
       </div>

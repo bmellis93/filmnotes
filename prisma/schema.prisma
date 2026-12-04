@@ -58,6 +58,12 @@ model Comment {
   status     CommentStatus @default(OPEN)
   isApprovalNote Boolean   @default(false)
   annotationJson String?
+  // Browser-generated id for one posting attempt (see
+  // lib/review/commentOutbox.ts) -- a comment queued offline may be sent
+  // more than once (e.g. the first try landed but its response was lost),
+  // so the create routes return the existing row for a repeated clientId
+  // instead of saving a duplicate.
+  clientId   String?       @unique
   parent     Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies    Comment[]     @relation("CommentReplies")
 
