@@ -18,6 +18,8 @@ type ShareRow = {
   revokedAt: string | null;
   hasPassword: boolean;
   contactName: string | null;
+  canNotify: boolean;
+  notifyReplies: boolean;
   url: string;
 };
 
@@ -104,6 +106,7 @@ export default function ManageSharesModal({ open, onClose, galleryId, galleryTit
     patch: {
       allowComments?: boolean;
       allowDownload?: boolean;
+      notifyReplies?: boolean;
       expiresInDays?: number | null;
       revoked?: boolean;
       password?: string | null;
@@ -126,6 +129,7 @@ export default function ManageSharesModal({ open, onClose, galleryId, galleryTit
                     ...s,
                     ...("allowComments" in patch ? { allowComments: patch.allowComments! } : {}),
                     ...("allowDownload" in patch ? { allowDownload: patch.allowDownload! } : {}),
+                    ...("notifyReplies" in patch ? { notifyReplies: patch.notifyReplies! } : {}),
                     expiresAt: data.share?.expiresAt ?? s.expiresAt,
                     revokedAt: data.share?.revokedAt ?? s.revokedAt,
                     hasPassword: data.share?.hasPassword ?? s.hasPassword,
@@ -338,6 +342,22 @@ export default function ManageSharesModal({ open, onClose, galleryId, galleryTit
                     />
                     Downloads
                   </label>
+
+                  {s.canNotify ? (
+                    <label
+                      className="flex items-center gap-2 text-xs text-[var(--text-2)]"
+                      title="Send this client a rundown when you reply to their comments (Settings → Reply notifications to clients)"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={s.notifyReplies}
+                        disabled={busyId === s.id}
+                        onChange={(e) => updateShare(s.id, { notifyReplies: e.target.checked })}
+                        className="h-4 w-4"
+                      />
+                      Notify of replies
+                    </label>
+                  ) : null}
 
                   <label className="flex items-center gap-2 text-xs text-[var(--text-2)]">
                     <span>Expires</span>

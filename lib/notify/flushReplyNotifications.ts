@@ -111,6 +111,7 @@ export async function flushPendingReplyNotifications(
       revokedAt: true,
       expiresAt: true,
       repliesNotifiedThroughAt: true,
+      notifyReplies: true,
     },
   });
 
@@ -134,10 +135,11 @@ export async function flushPendingReplyNotifications(
       prisma.shareLink.update({ where: { id: share.id }, data: { repliesNotifiedThroughAt: through } });
 
     // Nobody to tell (link shared by hand, no GHL contact), the link no
-    // longer works, or the agency turned this off: count these replies as
+    // longer works, or the agency turned this off (for everyone, or for
+    // this link in Manage shares): count these replies as
     // handled, so they don't all go out later if that changes.
     const dead = Boolean(share.revokedAt) || Boolean(share.expiresAt && share.expiresAt <= now);
-    if (setting === "OFF" || !share.contactId || dead) {
+    if (setting === "OFF" || !share.notifyReplies || !share.contactId || dead) {
       await markDone();
       skipped++;
       continue;

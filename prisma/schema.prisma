@@ -41,6 +41,9 @@ model ShareLink {
   // share was created". Shares that existed before the feature were set to
   // the migration time so old replies are never sent.
   repliesNotifiedThroughAt DateTime?
+  // Per-link opt-out (Manage shares): false = never message this client
+  // about replies, even when the org setting is on.
+  notifyReplies       Boolean   @default(true)
   video               Video?    @relation(fields: [videoId], references: [id])
 
   @@index([token])

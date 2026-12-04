@@ -52,6 +52,8 @@ export async function GET(req: NextRequest) {
         revokedAt: true,
         passwordHash: true,
         contactName: true,
+        contactId: true,
+        notifyReplies: true,
       },
     });
 
@@ -76,6 +78,10 @@ export async function GET(req: NextRequest) {
       revokedAt: s.revokedAt,
       hasPassword: s.passwordHash != null,
       contactName: s.contactName,
+      // Reply notifications go to the GHL contact -- links shared without
+      // one can't be notified, so the toggle is hidden for those.
+      canNotify: s.contactId != null,
+      notifyReplies: s.notifyReplies,
       url: s.videoId ? `/r/${s.token}/videos/${s.videoId}` : `/r/${s.token}`,
     }));
 

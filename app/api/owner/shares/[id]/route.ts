@@ -26,12 +26,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const data: {
       allowComments?: boolean;
       allowDownload?: boolean;
+      notifyReplies?: boolean;
       expiresAt?: Date | null;
       revokedAt?: Date | null;
       passwordHash?: string | null;
     } = {};
     if (typeof body.allowComments === "boolean") data.allowComments = body.allowComments;
     if (typeof body.allowDownload === "boolean") data.allowDownload = body.allowDownload;
+    if (typeof body.notifyReplies === "boolean") data.notifyReplies = body.notifyReplies;
 
     if (body.expiresInDays !== undefined) {
       const days = body.expiresInDays === null ? null : Number(body.expiresInDays);
@@ -59,6 +61,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         id: true,
         allowComments: true,
         allowDownload: true,
+        notifyReplies: true,
         expiresAt: true,
         revokedAt: true,
         passwordHash: true,
