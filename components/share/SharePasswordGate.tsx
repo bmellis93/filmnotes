@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Logo } from "@/components/brand/Logo";
+import { BrandLogo, useBranding } from "@/components/share/Branding";
 import Button from "@/components/ui/Button";
 
 export default function SharePasswordGate({ token }: { token: string }) {
@@ -38,10 +39,19 @@ export default function SharePasswordGate({ token }: { token: string }) {
     }
   }
 
+  const branding = useBranding();
+  const hasAgencyLogo = Boolean(branding?.logoLightUrl || branding?.logoDarkUrl);
+
   return (
     <main className="min-h-[100dvh] grid place-items-center bg-[var(--surface-0)] text-[var(--text-1)] p-4">
       <div className="w-full max-w-sm rounded-2xl border border-[var(--border-1)] bg-[var(--surface-1)]/40 p-6">
-        <Logo className="mb-6" />
+        {hasAgencyLogo ? (
+          <div className="mb-6 flex">
+            <BrandLogo className="h-9 max-w-[200px]" />
+          </div>
+        ) : branding?.hideFilmNotes ? null : (
+          <Logo className="mb-6" />
+        )}
         <h1 className="text-lg">This link is password protected</h1>
         <p className="mt-1 text-sm text-[var(--text-3)]">
           Enter the password you were given to view this content.

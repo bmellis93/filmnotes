@@ -2,6 +2,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { BrandLogo, useBranding } from "@/components/share/Branding";
 import { useRouter } from "next/navigation";
 import { Film } from "lucide-react";
 import ThemeToggleSimple from "@/components/ThemeToggleSimple";
@@ -57,6 +58,8 @@ export default function ClientGalleryScreen({
     return videos.filter((v) => !hidden.has(v.id));
   }, [videos, childToParent]);
 
+  const welcomeMessage = useBranding()?.welcomeMessage?.trim() || null;
+
   function openVideo(cardId: string) {
     // ✅ if parent provided an open handler, use it (keeps “latest” centralized there)
     if (onOpenVideo) {
@@ -78,16 +81,27 @@ export default function ClientGalleryScreen({
     <div className="min-h-[100dvh] bg-[var(--surface-0)] text-[var(--text-1)]">
       <div className="sticky top-0 z-10 border-b border-[var(--border-2)] bg-[var(--surface-0)]/80 backdrop-blur">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-4">
-          <div className="min-w-0">
-            <div className="truncate text-base font-semibold text-[var(--text-1)]">{title}</div>
-            <div className="mt-1 text-sm text-[var(--text-muted)]">
-              {permissions.view === "VIEW_ONLY" ? "View only" : "Review & download"}
+          <div className="flex min-w-0 items-center gap-4">
+            <BrandLogo className="h-9 max-w-[180px]" />
+            <div className="min-w-0">
+              <div className="truncate text-base font-semibold text-[var(--text-1)]">{title}</div>
+              <div className="mt-1 text-sm text-[var(--text-muted)]">
+                {permissions.view === "VIEW_ONLY" ? "View only" : "Review & download"}
+              </div>
             </div>
           </div>
 
           <ThemeToggleSimple />
         </div>
       </div>
+
+      {welcomeMessage ? (
+        <div className="mx-auto w-full max-w-6xl px-4 pt-6">
+          <div className="whitespace-pre-line rounded-2xl border border-[var(--border-2)] bg-[var(--surface-1)]/40 px-4 py-3 text-sm leading-relaxed text-[var(--text-2)]">
+            {welcomeMessage}
+          </div>
+        </div>
+      ) : null}
 
       <div className="mx-auto w-full max-w-6xl px-4 py-6">
         {visibleVideos.length === 0 ? (

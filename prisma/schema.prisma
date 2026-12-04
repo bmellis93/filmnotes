@@ -273,6 +273,18 @@ model Org {
 
   notificationWebhookUrl String? // POSTed to when a client comments or acts on approval
   notificationEmail      String? // emailed directly (via Resend) on the same events, independent of the webhook above
+
+  // Client-page branding (Settings > Branding; applied by the share-page
+  // layouts via lib/branding.ts). Logos live in the public R2 bucket under
+  // branding/<orgId>/; the key is kept so a replaced logo can be deleted.
+  brandStudioName     String?
+  brandLogoLightKey   String?
+  brandLogoLightUrl   String?
+  brandLogoDarkKey    String?
+  brandLogoDarkUrl    String?
+  brandAccentColor    String? // "#rrggbb"
+  brandWelcomeMessage String?
+  brandHideFilmNotes  Boolean @default(false)
 }
 
 model Installation {

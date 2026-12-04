@@ -9,6 +9,7 @@ import {
   Share2,
 } from "lucide-react";
 import ThemeToggleSimple from "@/components/ThemeToggleSimple";
+import { BrandLogo, useBranding } from "@/components/share/Branding";
 
 type Props = {
   // left
@@ -67,6 +68,10 @@ export default function TopBar({
 
   showThemeToggle = false,
 }: Props) {
+  // On a client's share page, show the agency's logo (if any) in place of
+  // the initials badge.
+  const branding = useBranding();
+
   return (
     <header className="shrink-0 border-b border-[var(--border-1)] bg-[var(--surface-0)]/80 backdrop-blur">
       <div className="flex h-14 items-center justify-between gap-2 px-2 sm:px-4">
@@ -82,9 +87,15 @@ export default function TopBar({
             <ChevronLeft className="h-5 w-5" />
           </button>
 
-          <div className="hidden h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--accent-solid)] text-xs font-semibold text-[var(--accent-solid-fg)] sm:grid">
-            {initials}
-          </div>
+          {branding ? (
+            <div className="hidden shrink-0 items-center sm:flex">
+              <BrandLogo className="h-7 max-w-[120px]" />
+            </div>
+          ) : (
+            <div className="hidden h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--accent-solid)] text-xs font-semibold text-[var(--accent-solid-fg)] sm:grid">
+              {initials}
+            </div>
+          )}
 
           <div className="min-w-0">
             <div className="truncate text-sm text-[var(--text-2)]">

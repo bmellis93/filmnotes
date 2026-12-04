@@ -4,6 +4,7 @@ import ThemeToggle from "@/components/ThemeToggle"; // or wherever you put it
 import { useEffect, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import TemplateFolderPicker, { type PickedTemplate } from "@/components/owner/TemplateFolderPicker";
+import BrandingSettings from "@/components/owner/BrandingSettings";
 
 type Props = { orgId: string; isReviewerOrg?: boolean; hasGhlConnection?: boolean };
 
@@ -280,6 +281,8 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
           <ThemeToggle />
         </div>
       </div>
+
+      <BrandingSettings />
 
       <div className="mt-6 rounded-2xl border border-[var(--border-1)] bg-[var(--surface-0)]/40 p-4">
         <div className="flex items-center justify-between">
