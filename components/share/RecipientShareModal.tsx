@@ -86,6 +86,8 @@ export type RecipientShareModalProps = {
     contactName?: string;
     allowComments: boolean;
     allowDownload: boolean;
+    /** Send this recipient a rundown when the agency replies to their comments. */
+    notifyReplies: boolean;
     expiresInDays: number | null;
     view: "REVIEW_DOWNLOAD" | "VIEW_ONLY";
     /** Blank = no password. Never sent via the SMS/Email body -- tell the recipient separately. */
@@ -144,6 +146,7 @@ export default function RecipientShareModal({
 
   const [allowComments, setAllowComments] = useState(true);
   const [allowDownloads, setAllowDownloads] = useState(false);
+  const [notifyReplies, setNotifyReplies] = useState(true);
   const [view, setView] = useState<"REVIEW_DOWNLOAD" | "VIEW_ONLY">("REVIEW_DOWNLOAD");
   const [expiry, setExpiry] = useState("never");
   const [password, setPassword] = useState("");
@@ -207,6 +210,7 @@ export default function RecipientShareModal({
     setSelected([]);
     setAllowComments(true);
     setAllowDownloads(false);
+    setNotifyReplies(true);
     setView("REVIEW_DOWNLOAD");
     setExpiry("never");
     setPassword("");
@@ -446,6 +450,7 @@ export default function RecipientShareModal({
           contactName: c.name,
           allowComments: view === "VIEW_ONLY" ? false : allowComments,
           allowDownload: view === "VIEW_ONLY" ? false : allowDownloads,
+        notifyReplies: view !== "VIEW_ONLY" && allowComments && notifyReplies,
           expiresInDays: expiry === "never" ? null : Number(expiry),
           view,
           password,
@@ -576,6 +581,7 @@ export default function RecipientShareModal({
       const created = await createShare({
         allowComments: view === "VIEW_ONLY" ? false : allowComments,
         allowDownload: view === "VIEW_ONLY" ? false : allowDownloads,
+        notifyReplies: view !== "VIEW_ONLY" && allowComments && notifyReplies,
         expiresInDays: expiry === "never" ? null : Number(expiry),
         view,
         password,
@@ -958,6 +964,23 @@ export default function RecipientShareModal({
                           className="h-4 w-4 accent-[var(--accent-solid)]"
                         />
                       </label>
+
+                      {allowComments && (
+                        <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-1)] bg-[var(--surface-1)] px-4 py-3 text-sm">
+                          <span className="min-w-0">
+                            <span className="block text-[var(--text-2)]">Notify of replies</span>
+                            <span className="block text-xs text-[var(--text-muted)]">
+                              Message them a rundown when you reply to their comments
+                            </span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={notifyReplies}
+                            onChange={(e) => setNotifyReplies(e.target.checked)}
+                            className="h-4 w-4 shrink-0 accent-[var(--accent-solid)]"
+                          />
+                        </label>
+                      )}
 
                       <label className="flex items-center justify-between rounded-xl border border-[var(--border-1)] bg-[var(--surface-1)] px-4 py-3 text-sm">
                         <span className="text-[var(--text-2)]">Allow downloads</span>

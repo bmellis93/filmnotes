@@ -31,7 +31,7 @@ export default function ShareGalleryModal({
       sendDisabledReason={
         allowedVideoIds.length === 0 ? "No ready videos in this gallery yet." : null
       }
-      createShare={async ({ contactId, contactName, allowComments, allowDownload, expiresInDays, view, password }) => {
+      createShare={async ({ contactId, contactName, allowComments, allowDownload, notifyReplies, expiresInDays, view, password }) => {
         const res = await fetch("/api/shares/create-gallery", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -42,6 +42,7 @@ export default function ShareGalleryModal({
             stacks,
             allowComments,
             allowDownload,
+            notifyReplies,
             expiresInDays,
             view,
             password,

@@ -33,6 +33,8 @@ export async function POST(req: NextRequest) {
     const stacks = (body.stacks ?? {}) as StackMap;
     const allowComments = body.allowComments !== false;
     const allowDownload = body.allowDownload === true;
+    // Reply notifications to this client (see lib/notify/flushReplyNotifications.ts); on unless turned off.
+    const notifyReplies = body.notifyReplies !== false;
     const view = body.view === "VIEW_ONLY" ? "VIEW_ONLY" : "REVIEW_DOWNLOAD";
     const password = typeof body.password === "string" ? body.password.trim() : "";
     const passwordHash = password ? hashSharePassword(password) : null;
@@ -125,6 +127,7 @@ export async function POST(req: NextRequest) {
             view,
             allowComments,
             allowDownload,
+        notifyReplies,
             expiresAt,
             passwordHash,
             contactName,
@@ -148,6 +151,7 @@ export async function POST(req: NextRequest) {
         view,
         allowComments,
         allowDownload,
+        notifyReplies,
         expiresAt,
         passwordHash,
         contactId,
