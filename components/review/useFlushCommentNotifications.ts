@@ -6,30 +6,34 @@ const DEBOUNCE_MS = 15 * 60 * 1000; // 15 minutes of inactivity after the last c
 
 type Opts = {
   enabled: boolean;
-  token: string | undefined;
+  /** Flush endpoint: client comments -> /api/comments/notify-flush, owner replies -> /api/owner/replies/notify-flush. */
+  url: string;
+  /** JSON body for the endpoint; null means "can't flush" (e.g. no token yet). */
+  payload: Record<string, unknown> | null;
   videoId: string;
-  /** Bump this whenever the client successfully posts a new comment, to reset the debounce timer. */
+  /** Bump this whenever a new comment/reply is successfully posted, to reset the debounce timer. */
   commentsVersion: number;
 };
 
 /**
- * Batches client comment notifications instead of firing one webhook per
- * comment (see lib/notify/flushCommentNotifications.ts): flushes 15 minutes
+ * Batches notifications instead of firing one per comment -- client comments
+ * to the agency (lib/notify/flushCommentNotifications.ts) and the agency's
+ * replies to clients (lib/notify/flushReplyNotifications.ts): flushes 15 minutes
  * after the reviewer's last comment, or immediately if they leave the page
  * or switch to another video in the gallery first. A daily cron
  * (app/api/cron/flush-comment-notifications/route.ts) is the fallback for
  * cases neither signal catches (tab killed, network failure, etc.).
  */
-export function useFlushCommentNotifications({ enabled, token, videoId, commentsVersion }: Opts) {
+export function useFlushCommentNotifications({ enabled, url, payload, videoId, commentsVersion }: Opts) {
   // A ref (not useCallback) so effects below can add listeners once and
   // still always call the latest enabled/token/videoId via this closure.
   const flush = useRef<() => void>(() => {});
   flush.current = () => {
-    if (!enabled || !token) return;
-    fetch("/api/comments/notify-flush", {
+    if (!enabled || !payload) return;
+    fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, videoId }),
+      body: JSON.stringify(payload),
       keepalive: true,
     }).catch(() => {});
   };

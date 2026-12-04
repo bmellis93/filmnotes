@@ -36,6 +36,8 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
   const [notificationEmail, setNotificationEmail] = useState("");
   const [notificationEmailDraft, setNotificationEmailDraft] = useState("");
   const [emailConfigured, setEmailConfigured] = useState(true);
+  const [clientReplyNotify, setClientReplyNotify] = useState<"OFF" | "EMAIL" | "SMS" | "BOTH">("EMAIL");
+  const [savingClientReplyNotify, setSavingClientReplyNotify] = useState(false);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [testEmailResult, setTestEmailResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [savingNotificationEmail, setSavingNotificationEmail] = useState(false);
@@ -152,6 +154,7 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
       setNotificationEmail(json.notificationEmail ?? "");
       setNotificationEmailDraft(json.notificationEmail ?? "");
       setEmailConfigured(json.emailConfigured !== false);
+      if (json.clientReplyNotify) setClientReplyNotify(json.clientReplyNotify);
     } catch (e: any) {
       toast({ kind: "error", message: e?.message || "Failed to load webhook" });
     } finally {
@@ -176,6 +179,27 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
       toast({ kind: "error", message: e?.message || "Failed to save notification email" });
     } finally {
       setSavingNotificationEmail(false);
+    }
+  }
+
+  async function saveClientReplyNotify(next: "OFF" | "EMAIL" | "SMS" | "BOTH") {
+    const prev = clientReplyNotify;
+    setClientReplyNotify(next);
+    setSavingClientReplyNotify(true);
+    try {
+      const res = await fetch("/api/owner/settings/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientReplyNotify: next }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || "Failed to save");
+      toast({ kind: "success", message: next === "OFF" ? "Reply notifications turned off" : "Reply notifications saved" });
+    } catch (e: any) {
+      setClientReplyNotify(prev);
+      toast({ kind: "error", message: e?.message || "Failed to save" });
+    } finally {
+      setSavingClientReplyNotify(false);
     }
   }
 
@@ -551,6 +575,46 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
               ) : null}
             </div>
           </>
+        )}
+      </div>
+
+      <div className="mt-6 rounded-2xl border border-[var(--border-1)] bg-[var(--surface-0)]/40 p-4">
+        <div className="text-sm font-semibold text-[var(--text-1)]">Reply notifications to clients</div>
+        <div className="mt-1 text-xs text-[var(--text-muted)]">
+          When you reply to a client&apos;s comments, we&apos;ll send them one message with a rundown of
+          your replies and a link back to the video, from your GHL account to the contact the link was
+          shared with. Replies are batched: it goes out 15 minutes after your last reply, or as soon as
+          you leave the video. Links shared without a GHL contact can&apos;t be notified.
+        </div>
+        {loadingWebhook ? (
+          <div className="mt-4 text-sm text-[var(--text-muted)]">Loading…</div>
+        ) : (
+          <div className="mt-4 inline-flex flex-wrap gap-1 rounded-lg border border-[var(--border-1)] bg-[var(--surface-1)] p-1">
+            {(
+              [
+                ["OFF", "Off"],
+                ["EMAIL", "Email"],
+                ["SMS", "Text"],
+                ["BOTH", "Email + text"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => value !== clientReplyNotify && saveClientReplyNotify(value)}
+                disabled={savingClientReplyNotify}
+                aria-pressed={clientReplyNotify === value}
+                className={[
+                  "rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:opacity-60",
+                  clientReplyNotify === value
+                    ? "bg-[var(--accent-solid)] text-[var(--accent-solid-fg)]"
+                    : "text-[var(--text-2)] hover:bg-[var(--surface-2)]",
+                ].join(" ")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         )}
       </div>
 

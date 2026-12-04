@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireOwnerContext, requireRole } from "@/lib/auth/ownerSession";
 import { isResendConfigured } from "@/lib/notify/sendOwnerEmail";
+import { parseClientReplyNotify } from "@/lib/notify/flushReplyNotifications";
 
 export const runtime = "nodejs";
 
@@ -13,13 +14,14 @@ export async function GET() {
 
     const org = await prisma.org.findUnique({
       where: { id: orgId },
-      select: { notificationWebhookUrl: true, notificationEmail: true },
+      select: { notificationWebhookUrl: true, notificationEmail: true, clientReplyNotify: true },
     });
 
     return NextResponse.json({
       ok: true,
       notificationWebhookUrl: org?.notificationWebhookUrl ?? null,
       notificationEmail: org?.notificationEmail ?? null,
+      clientReplyNotify: org?.clientReplyNotify ?? "EMAIL",
       // Lets Settings warn when an email is saved but the server can't send.
       emailConfigured: isResendConfigured(),
     });
@@ -37,7 +39,7 @@ export async function POST(req: NextRequest) {
 
     // Each field has its own Save button in Settings -- only touch whichever
     // one is actually present in this request, never clobber the other.
-    const data: { notificationWebhookUrl?: string | null; notificationEmail?: string | null } = {};
+    const data: { notificationWebhookUrl?: string | null; notificationEmail?: string | null; clientReplyNotify?: string } = {};
 
     if ("notificationWebhookUrl" in body) {
       const raw = String(body.notificationWebhookUrl || "").trim();
@@ -67,10 +69,16 @@ export async function POST(req: NextRequest) {
       data.notificationEmail = raw || null;
     }
 
+    if ("clientReplyNotify" in body) {
+      const v = parseClientReplyNotify(body.clientReplyNotify);
+      if (!v) return NextResponse.json({ error: "Invalid reply notification setting" }, { status: 400 });
+      data.clientReplyNotify = v;
+    }
+
     const updated = await prisma.org.update({
       where: { id: orgId },
       data,
-      select: { notificationWebhookUrl: true, notificationEmail: true },
+      select: { notificationWebhookUrl: true, notificationEmail: true, clientReplyNotify: true },
     });
 
     return NextResponse.json({ ok: true, ...updated });

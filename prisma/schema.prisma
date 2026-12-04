@@ -36,6 +36,11 @@ model ShareLink {
   contactName         String?
   conversationId      String?
   nudgedAt            DateTime?
+  // High-water mark for owner-reply notifications to this share's client
+  // (see lib/notify/flushReplyNotifications.ts) -- null means "since the
+  // share was created". Shares that existed before the feature were set to
+  // the migration time so old replies are never sent.
+  repliesNotifiedThroughAt DateTime?
   video               Video?    @relation(fields: [videoId], references: [id])
 
   @@index([token])
@@ -273,6 +278,10 @@ model Org {
 
   notificationWebhookUrl String? // POSTed to when a client comments or acts on approval
   notificationEmail      String? // emailed directly (via Resend) on the same events, independent of the webhook above
+
+  // How clients hear about the agency's replies to their comments, sent
+  // through GHL to the share's contact: "OFF" | "EMAIL" | "SMS" | "BOTH".
+  clientReplyNotify String @default("EMAIL")
 
   // Client-page branding (Settings > Branding; applied by the share-page
   // layouts via lib/branding.ts). Logos live in the public R2 bucket under

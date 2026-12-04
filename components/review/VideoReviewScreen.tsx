@@ -213,9 +213,22 @@ export default function VideoReviewScreen(props: Props) {
 
   useFlushCommentNotifications({
     enabled: mode === "token",
-    token,
+    url: "/api/comments/notify-flush",
+    payload: token ? { token, videoId } : null,
     videoId,
     commentsVersion,
+  });
+
+  // The agency's replies -> one rundown message per client.
+  const [ownerRepliesVersion, setOwnerRepliesVersion] = useState(0);
+  useFlushCommentNotifications({
+    // Only once this session has posted a reply -- no point flushing on
+    // every page-leave of an owner who's just watching.
+    enabled: mode === "owner" && ownerRepliesVersion > 0,
+    url: "/api/owner/replies/notify-flush",
+    payload: { videoId },
+    videoId,
+    commentsVersion: ownerRepliesVersion,
   });
   const [isLoadingComments, setIsLoadingComments] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -307,6 +320,7 @@ export default function VideoReviewScreen(props: Props) {
         : mapComment(prev, pendingId(entry.clientId), (c) => ({ ...real, replies: c.replies ?? [] }))
     );
     if (mode === "token") setCommentsVersion((v) => v + 1);
+    if (mode === "owner" && entry.parentId) setOwnerRepliesVersion((v) => v + 1);
     return result;
   }
 

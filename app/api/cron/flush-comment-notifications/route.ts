@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { flushPendingCommentNotifications } from "@/lib/notify/flushCommentNotifications";
+import { flushPendingReplyNotifications } from "@/lib/notify/flushReplyNotifications";
 
 export const runtime = "nodejs";
 
@@ -75,5 +76,34 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, dryRun, flushed, skipped, failed, results });
+  // Same safety net for the agency's replies to clients (normally sent from
+  // the owner's review screen). The flush itself checks each share's marker,
+  // so videos with nothing new are cheap no-ops.
+  const replyVideos = await prisma.comment.findMany({
+    where: { role: "OWNER", parentId: { not: null }, createdAt: { gte: since } },
+    distinct: ["videoId"],
+    select: { videoId: true },
+  });
+  let repliesSent = 0;
+  let replyFailures = 0;
+  if (!dryRun) {
+    for (const { videoId } of replyVideos) {
+      try {
+        repliesSent += (await flushPendingReplyNotifications(videoId, origin)).sent;
+      } catch (err: any) {
+        console.error("Flush reply notifications failed for video", videoId, err);
+        replyFailures++;
+      }
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    dryRun,
+    flushed,
+    skipped,
+    failed,
+    results,
+    replies: { videos: replyVideos.length, sent: repliesSent, failed: replyFailures },
+  });
 }
