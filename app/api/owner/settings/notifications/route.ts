@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireOwnerContext, requireRole } from "@/lib/auth/ownerSession";
+import { isResendConfigured } from "@/lib/notify/sendOwnerEmail";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,8 @@ export async function GET() {
       ok: true,
       notificationWebhookUrl: org?.notificationWebhookUrl ?? null,
       notificationEmail: org?.notificationEmail ?? null,
+      // Lets Settings warn when an email is saved but the server can't send.
+      emailConfigured: isResendConfigured(),
     });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message ?? "Server error" }, { status: err?.message === "Forbidden" ? 403 : 500 });

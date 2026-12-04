@@ -35,6 +35,9 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
 
   const [notificationEmail, setNotificationEmail] = useState("");
   const [notificationEmailDraft, setNotificationEmailDraft] = useState("");
+  const [emailConfigured, setEmailConfigured] = useState(true);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [savingNotificationEmail, setSavingNotificationEmail] = useState(false);
 
   const [loadingPlan, setLoadingPlan] = useState(true);
@@ -148,6 +151,7 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
       setWebhookDraft(json.notificationWebhookUrl ?? "");
       setNotificationEmail(json.notificationEmail ?? "");
       setNotificationEmailDraft(json.notificationEmail ?? "");
+      setEmailConfigured(json.emailConfigured !== false);
     } catch (e: any) {
       toast({ kind: "error", message: e?.message || "Failed to load webhook" });
     } finally {
@@ -172,6 +176,24 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
       toast({ kind: "error", message: e?.message || "Failed to save notification email" });
     } finally {
       setSavingNotificationEmail(false);
+    }
+  }
+
+  async function sendTestEmail() {
+    setSendingTestEmail(true);
+    setTestEmailResult(null);
+    try {
+      const res = await fetch("/api/owner/settings/notifications/test-email", { method: "POST" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || `Test email failed (HTTP ${res.status})`);
+      setTestEmailResult({
+        ok: true,
+        message: `Sent to ${json.to}. If it's not in your inbox within a minute, check spam.`,
+      });
+    } catch (e: any) {
+      setTestEmailResult({ ok: false, message: e?.message || "Test email failed" });
+    } finally {
+      setSendingTestEmail(false);
     }
   }
 
@@ -499,6 +521,34 @@ export default function SettingsScreen({ orgId, isReviewerOrg, hasGhlConnection 
                   {savingNotificationEmail ? "Saving…" : "Save"}
                 </button>
               </div>
+
+              {notificationEmail && !emailConfigured ? (
+                <div className="mt-2 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-2 text-xs text-[var(--warning)]">
+                  Email sending isn&apos;t set up on the server yet, so nothing will be sent to this
+                  address. (RESEND_API_KEY / RESEND_FROM_EMAIL are missing.)
+                </div>
+              ) : null}
+
+              {notificationEmail ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={sendTestEmail}
+                    disabled={sendingTestEmail || notificationEmailDraft !== notificationEmail}
+                    title={notificationEmailDraft !== notificationEmail ? "Save the email first" : undefined}
+                    className="rounded-lg border border-[var(--border-1)] bg-[var(--surface-1)] px-3 py-1.5 text-xs font-semibold text-[var(--text-1)] hover:bg-[var(--surface-2)] disabled:opacity-50"
+                  >
+                    {sendingTestEmail ? "Sending…" : "Send test email"}
+                  </button>
+                  {testEmailResult ? (
+                    <span
+                      className={`text-xs ${testEmailResult.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}
+                    >
+                      {testEmailResult.message}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </>
         )}
