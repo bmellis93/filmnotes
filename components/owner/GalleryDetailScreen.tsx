@@ -467,6 +467,7 @@ export default function GalleryDetailScreen({
   }
 
   const pollForceRef = useRef<null | (() => void)>(null);
+  const idleRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -489,15 +490,18 @@ export default function GalleryDetailScreen({
           (v.status === "UPLOADING" || v.status === "UPLOADED" || v.status === "PROCESSING")
       );
 
-      // nothing to poll → stop
+      // nothing to poll → stop (the inflight effect below restarts it when
+      // an upload finishes and the video goes to PROCESSING)
       if (inflight.length === 0) {
         delayRef.current = 2000;
         if (timer) {
           clearTimeout(timer);
           timer = null;
         }
+        idleRef.current = true;
         return;
       }
+      idleRef.current = false;
 
       const ids = inflight.map((v) => v.id);
 
@@ -592,6 +596,17 @@ export default function GalleryDetailScreen({
       if (timer) clearTimeout(timer);
     };
   }, []); // mount once
+
+  // The poller goes idle when nothing is processing -- which is the case
+  // while a new upload is still a temp_ card. Wake it once a real video id
+  // is in flight, so the card flips to READY without a page refresh.
+  const inflightKey = inflightReal.map((v) => v.id).join(",");
+  useEffect(() => {
+    if (inflightKey && idleRef.current) {
+      idleRef.current = false;
+      pollForceRef.current?.();
+    }
+  }, [inflightKey]);
 
   function replaceVideoId(oldId: string, newId: string) {
     setVideos((prev) => prev.map((v) => (v.id === oldId ? { ...v, id: newId } : v)));
